@@ -48,7 +48,7 @@ git diff 8bd60a9913..80f471dbd8 -- python test > internal-platform-stack-dsv41.d
 | `5283390d5d` | 3716 | A2 | detokenizer→tokenizer 的 IPC 堵塞看起来像模型变慢 | `BatchStrOutput` 打 wall clock，`sglang:detokenizer_to_tokenizer_time` |
 | `329df2475e` | 4170 | A2 | 只有吞吐与池占用，没有单次迭代里 forward 与调度开销的拆分 | `metrics_reporter` 打点：`generation_time` / `run_batch_time` / `iter_token_process_time` |
 | `e075848f30` | 4515 | A1 | 网关按 `/ready` 轮转，社区 404 → POD 永不 ready；preStop 无处写排水标记 | `/ready` 同 handler + `AIAK_STOP_SIGNAL_DIR` 排水文件 + 非 master 转发 `MASTER_IP` |
-| `43b2ba6d8b` | 4734 | A5 | `get_image_bytes` 把裸路径当服务端本地文件打开，信任边界过宽 | `utils/common` 只留 `file://` 前缀 |
+| `43b2ba6d8b` | 4734 | A5 | `get_image_bytes` 把裸路径当服务端本地文件打开，信任边界过宽 | `utils/common`（新基线 `multimodal/media_io`）只留 `file://` 前缀；必迁，线上只给图片链接 |
 | `eb01cc3cba` | 4446 | A1（DSv4.1 标签） | 参考工具自己 tokenize 请求体，全链路 token id 要逐位一致 | `multimodal/task_id`（`md5(model_id+url)`）、`encoding_dsv41` effort 表、`observability/request_trace`、`SGLANG_LOG_REQUEST_TRACE` / `SGLANG_LOG_TOKEN_IDS` |
 | `4318fff319` | 4170 | A2 | 厂内 DSv4.1 页面读的九类族本基线从不发布，面板全 No data | `metrics_collector` + `metrics_reporter` + 各 loop 更新路径，旧族名留别名 |
 | `d77aa7e77c` | 4170 | A2 | 与厂内 K3 的 `/metrics` dump 对比后仍缺八族 | 前缀命中率、receiver 等待队列、启动/加载耗时取启动计时汇总、abort 与 bootstrap/transfer 计数器预热、三条路由挂 `func_latency_seconds` |

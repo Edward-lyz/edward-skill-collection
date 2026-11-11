@@ -1,6 +1,6 @@
 ---
 name: sglang-fork-rebase-first
-description: 把厂内 fork 升级到社区新版本：直接从社区新版本开新分支，再按分类清单挑出厂内提交重放上去。默认迁移链路、监控、多模态和 CI 四类 PR，框架层优化逐笔判受益面、所有模型受益的默认迁入（其余类别需用户明确要求）；本机 uv 环境优先，GPU 或依赖装不上时改用远端开发机；重放完成后自动提交 CR（refs/for）并从 ChangePipeline 的「构建镜像」任务取回镜像地址。fork 相对旧基线的提交先按七个类别定去留（社区已收录的丢弃、非交付模型的不迁、绑定特性的按交付特性清单取舍），剩余按原始拓扑序逐卡 pick；交付镜像构建文件放在最底下一笔；重放完成的判据是平台契约自动核对零退出码，即路由、指标族、req_id trace、token id dump、日志 schema、厂内环境变量逐项在位。触发词：追社区、升级基线、base swap、厂内 PR 梳理、rebase 到新版本、交付镜像换基础镜像、厂内适配栈重放、监控指标有没有漏迁、平台契约核对、提交 CR 拿镜像、base 镜像版本锚核对、重放后部署测试、提测发版报告。适用于 fork 与上游长期分叉、整支 merge 成本已失控的仓库。
+description: 把厂内 fork 升级到社区新版本：直接从社区新版本开新分支，再按分类清单挑出厂内提交重放上去。默认迁移链路、监控、多模态和 CI 四类 PR，框架层优化逐笔判受益面、所有模型受益的默认迁入（其余类别需用户明确要求）；Day0 必带清单（references/day0-carry-list.md）里的指标与线上契约一个不能少、框架优化必须带上，高级特性组合（CP/EP/MegaMoE/DSpark/DP/PD/EPD/AS 同开）在前两项通过后找卡点争取攻坚；本机 uv 环境优先，GPU 或依赖装不上时改用远端开发机；重放完成后自动提交 CR（refs/for）并从 ChangePipeline 的「构建镜像」任务取回镜像地址。fork 相对旧基线的提交先按七个类别定去留（社区已收录的丢弃、非交付模型的不迁、绑定特性的按交付特性清单取舍），剩余按原始拓扑序逐卡 pick；交付镜像构建文件放在最底下一笔；重放完成的判据是平台契约自动核对零退出码，即路由、指标族、req_id trace、token id dump、日志 schema、厂内环境变量逐项在位。触发词：追社区、升级基线、base swap、厂内 PR 梳理、rebase 到新版本、交付镜像换基础镜像、厂内适配栈重放、监控指标有没有漏迁、平台契约核对、提交 CR 拿镜像、base 镜像版本锚核对、重放后部署测试、提测发版报告。适用于 fork 与上游长期分叉、整支 merge 成本已失控的仓库。
 ---
 
 # 追社区：从社区新版本开分支，按分类清单重放厂内提交
@@ -36,6 +36,9 @@ references/pr-taxonomy.md。
 不要把旧实现搬回来）；L9「Prove Absorption Through Active Use」，说「社区已收录」或「已移植到新
 位置」时，要指出最终落点、活的调用点，以及源侧每个行为在那里的对应。类别 A1–A5、B1、C1、C2 和
 框架判据 F1–F6 定义在 `references/pr-taxonomy.md`，开工前先读完它。
+
+`references/day0-carry-list.md` 是三张跨分支梳理出的必带表：表一指标与线上契约（一个不能少）、
+表二框架优化（必须带上）、表三高级特性组合开启经验（争取，不保证）。开工时和 pr-taxonomy 一起读。
 
 后文命令用到的变量，开工时一次设好（命令按 bash 写，zsh 下用 `bash -c` 或数组）：
 
@@ -121,6 +124,7 @@ references/pr-taxonomy.md。
    (4) 分类清单分布（五个词各几行）；(5) 验证点 1：通过项数、`contract-excluded.tsv` 条数和其中
    「原位置消失」项；(6) 验证点 2：残差四类数字、`accept-summary.md` 三类计数、抽检了哪几组、四条
    机检结果；(7) 门禁结果与 waiver；(8) 验证点 1 的三项手工核对（启动参数、label、面板），缺输入的写 deferred。
+   完整交付报告另加一节「组合特性未完成项」：第 5.5 步没攻下的组合、现象、已知原因、下一步。
 10. 产物是提交序列，不是一个 diff。每笔都从**远端 ref 上的原提交** pick，pick 前
     `git merge-base --is-ancestor <sha> <remote-ref>` 确认远端确实有它；只有远端不可达
     （提交没推过、分支已删）才改为打补丁，并在正文里写明这一笔是用补丁打的。
@@ -176,6 +180,18 @@ references/pr-taxonomy.md。
     分类清单 evidence 和 `accepted-residual.tsv` 里引用重放结果时写 Change-Id，不写重放 SHA：
     reword、fixup、重做栈都会换 SHA，旧 SHA 当场失效。收尾时用
     `git log --format='%h %(trailers:key=Change-Id,valueonly)' $NEW_BASE_SHA..HEAD` 对一遍。
+
+15. **线上链路严格对齐 fork 原有表现，社区默认行为不算数。** 凡是线上服务、平台工具或参考工具会
+    观察到的行为，新基线上必须与 fork 逐位一致：多模态 hash 与 pad 值怎么算（每项 hash 的来源、
+    pad 值公式、单值还是多值填充）、token id 每一位、指标族名与 label 集合、指标在哪个阶段哪个
+    组件上报、路由与返回结构、日志 schema、输入源接受范围（如线上只给图片链接，裸路径不读）。
+    社区重构改了这些行为时，照 fork 改回来，不因为「社区实现更新、更安全」就沿用社区版，也不因为
+    社区测试钉着新契约就放弃。判据是同一请求打到 fork 镜像和新镜像，平台侧拿到的 token id dump、
+    `/metrics` 序列和响应逐项相同。
+    要改代码就先留痕再改：分类清单 evidence 写「对齐 fork：<社区提交> 把 <行为> 从 X 改成 Y，
+    按 fork <源 SHA> 改回」；提交正文写同一句，并列出因此失败的社区测试及原因；涉及新增函数或
+    模块时按用户规则先报方案再动手。社区新增、fork 没有的能力（如缓存身份指纹）可以保留，前提是
+    它不改变上述可观察行为。
 
 ## 流程
 
@@ -253,7 +269,8 @@ cards_summary.md（卡片聚合）。HINT 只是关键词启发，**每张卡人
 
 ### 1 用户确认 pick 集
 
-默认 pick 集 = 监控 + 多模态（硬规则 3），不需要再问。只有两件事仍要对着分类清单确认，且
+默认 pick 集 = 监控 + 多模态（硬规则 3），再加 references/day0-carry-list.md 表一全部条目和表二「必带」
+10 项；表二「按条件带」按交付模型与特性命中就带。这些都不需要再问。只有两件事仍要对着分类清单确认，且
 能从上下文推出就不问：交付模型是什么（多模态块里 B 类的模型专属部分去留）；多模态块
 在社区是否有同类实现（有则先 diff 社区版再定搬什么）。
 decision 列冒号前只能是五个词之一：吸收、随模型、已收录、暂缓、不迁（含义见 pr-taxonomy）。
@@ -514,6 +531,12 @@ parent-test-delta、flag-inventory 会记 deferred，写进报告的 deferred �
 import_audit 的 NEW 段会报）；C1 丢弃后的行为差（厂内 pick 版与社区收录版不一致的私改，
 确认已按硬规则 4 拆出）。
 
+### 5.5 高级特性组合攻坚（争取）
+
+第 5 步门禁和第 7 步契约核对都通过后，按交付要同开的特性组合（CP、EP、MegaMoE、DSpark、DP / fake-dp、
+PD、EPD、AS）起服务，找当前卡点，对照 references/day0-carry-list.md 表三攻坚，流程见该文件「攻坚流程」。
+这一步是争取：做不完的组合写进报告「未完成项」（组合、现象、已知原因、下一步），不阻塞第 8 步 CR 和镜像。
+
 ### 6 交付镜像构建文件
 
 先拿到用户手动确认过的 `BASE_IMAGE`（硬规则 13），Dockerfile 的 FROM 写它，不写别的。
@@ -627,6 +650,8 @@ python3 "$SKILL_DIR/scripts/verify_platform_contract.py" \
 厂内加的那部分。给 NEW_BASE 会出两类错：社区在新基线删掉或改名的东西（DSv4.1 实测 12 条，
 grammar 指标、`/get_load`、`/weight_version`）被当成厂内能力进契约；社区新基线也有的厂内
 能力（`/ready`）被漏掉。社区后来自己收了的条目，在 HEAD 上自然在位，核对照样通过。
+emit 出的契约要与 references/day0-carry-list.md 表一求并集：表一有、契约没有的族或契约项补进
+`contract-scoped.json`；只有交付不开对应部署形态时才能挪进 `contract-excluded.tsv`。
 默认前缀只收 `AIAK_` / `CD_`，平台依赖的 `SGLANG_*` 开关要用 `--env-name` 逐个点名，
 不要整个加 `SGLANG_` 前缀，否则没迁的性能开关也会进契约。交付 ref 上定义了却没有写入点的族不进契约，
 emit 时单独打一份清单，这是本分支自己的问题，先修。
@@ -637,12 +662,21 @@ GLM 实测：44 项里 3 项随 AttentionStore、TraceManager、低接受率 abo
 还有一种条目要挪出，但不能静默挪：所在类在 NEW_BASE 已不存在、社区换了实现（K3 实测：日志前缀
 `TokenizerWorker` 绑在 fork 的类上，NEW_BASE 的 worker 入口前缀是 ` Tokenizer {pid}`）。这类
 写进 `contract-excluded.tsv` 时 decision 列写「原位置消失:<社区替代>」，并列为发版前必须找平台
-确认的事项：平台按字面解析这个前缀的话，要在社区实现上补回原前缀，不能当排除项放过。
+确认的事项。线上链路按硬规则 15 处理：默认在社区实现上补回原前缀，留痕后改，不当排除项放过（K3 1109 实测：
+在 `entrypoints/http_server.py` 的 tokenizer worker 入口补 `configure_logger(server_args, prefix=f" TokenizerWorker{os.getpid()}")`）。
+社区只是挪了位置的条目（dummy 路由从 `utils/common.py` 挪到 `entrypoints/server_utils.py`、`configure_logger` 挪到
+`utils/log_utils.py`）不算缺失，在 `contract-scoped.json` 里改锚即可，脚本已认 `log_utils.py`。
 分类清单改判以后契约要跟着重挪：平行实现或特性块被改成暂缓，它带进契约的路由、指标、预热项也要挪进
 `contract-excluded.tsv`，引入 SHA 写这组实现的引入提交。按 `where` 字段在重放 tip 上是否存在先筛出
 候选，再逐条对分类清单，不要按文件不存在就一律挪。K3 实测：EPD 整栈卡作废、53 行改判后，契约里
 34 项所在文件是 `encode_server_aiak.py`、`encode_collector.py`（引入提交 `2c7ed60ff9`、`bcf4419850`，
 均已暂缓），挪出后 49/49 通过。
+指标族不跟着宿主一起挪：平行栈暂缓，它上报的指标仍按硬规则 15 补回，族名与 label 照搬 fork
+collector 文件，写入点映射到社区栈的对应事件，社区没有对应事件的只注册（预热项照样预热）；只有路由、
+环境变量这类绑在宿主进程上的条目才挪进 `contract-excluded.tsv`。K3 1109 实测：22 个 EPD 指标族挂到
+社区 `disaggregation/encoder/{server,runtime,receiver,http_server}.py`（`/epd/transfer` 对应 Mooncake
+`/send`，vit fetch 只注册），与社区同名的 `sglang:encoder_cache_entries` 在社区 collector 已注册时
+跳过，契约 72/72 通过。
 
 过滤这一步按下面的办法做（契约 JSON 是 `{"capabilities": [{"kind", "key", "where"}, ...]}`）：
 先列出 `where` 在重放 tip 不存在的条目作候选，再对每个条目用 `git log --format=%h "$OLD_BASE_SHA..$FORK_SHA" -S '<key>'`
@@ -977,10 +1011,15 @@ CLI 安装包，按包内固定的版本与安装脚本装好 CLI（安装包地
 - 上一轮解过的冲突会被 rerere 整文件顶回来，与本卡无关的 hunk 一起进来（实测：pick 一行
   media 收紧，顺带多出 CLIENT_MEDIA_EXCEPTIONS 加 OSError）。第一次看冲突用
   `git -c rerere.enabled=false cherry-pick`，解完 `git diff HEAD` 逐 hunk 核对只剩本卡的行。
-- 一行改动照搬前先查新基线上谁在喂这个函数，同一行的语义可能反过来：厂内把 get_image_bytes
-  的裸 `/` 分支删掉做收紧，而新基线的 load_image 已改成先剥 file:// 再把纯路径传下去，照搬
-  后留下的 file:// 分支不可达、真正在用的裸路径分支被删，仓库自带的 registered 测试还把旧
-  契约钉着。判据是 rg 出全部调用点，看清谁剥 scheme、谁读文件，再决定照搬 / 改写 / 放弃。
+- get_image_bytes 裸路径收紧（43b2ba6d8b / a38e5c2f78）按硬规则 15 必迁，照 fork 原样删裸 `/` 分支：线上服务
+  只接收图片链接（http(s)/data:/base64），服务端本地文件不是合法输入。新基线 load_image 先剥
+  file:// 再传纯路径，收紧后本地文件输入整体失效，这正是 fork 的线上行为，不要为保住本地路径
+  放弃或改写。仓库 registered 测试（rust/shared/test_fetch.py 断言裸路径可读）钉着旧契约，在
+  提交正文里写明失败原因即可。其他一行改动照搬前仍先 rg 全部调用点，看清谁剥 scheme、谁读文件。
+- 多模态 pad 值按硬规则 15 对齐 fork：社区 3b932cde26（#43043）把单值 `MM_PAD_SHIFT_VALUE +
+  hash % 2^30` 改成 32 字节身份指纹派生的 4 个 62 位值轮流填充，喂同一个 hash 也得不到 fork 的
+  pad 值，token id 逐位比对必然失败。改回单值公式，每项 hash 取 `md5(model_id + url)`（视频拼
+  `f"{fps:.2f}"`，fork EPD 路径与 eb01cc3cba 同规则）；社区身份指纹只留给 embedding / radix 缓存键。
 - 旧基线的 Scheduler 方法在新基线被拆成独立组件后，照搬的 `self.server_args` 会指向不存在的
   字段。DSv4.1 实测：`4318fff319` 把首 token 指标同时加进 PD prefill mixin 和
   `SchedulerBatchResultProcessor`，只验了 PD 分离，集中式压测时请求在 prefill 结束即

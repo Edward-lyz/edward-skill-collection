@@ -329,7 +329,8 @@ def extract(
             add("token_ids", f"{stage}@{scan.anchor}", scan.path)
         for prefix in scan.log_prefixes:
             add("log", f"prefix:{prefix}", scan.path)
-        if scan.levelname_first and scan.module == "common.py":
+        # 社区把 configure_logger 从 utils/common.py 挪到 utils/log_utils.py，两处都认。
+        if scan.levelname_first and scan.module in ("common.py", "log_utils.py"):
             add("log", "levelname-first", scan.path)
         if scan.uvicorn_access_format:
             add("log", "uvicorn-access-format", scan.path)
