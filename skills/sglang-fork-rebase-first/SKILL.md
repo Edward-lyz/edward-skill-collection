@@ -620,8 +620,12 @@ tip。`assets/contract-dsv41.json` 只是 DSv4.1 那次的样例，不能直接�
 python3 "$SKILL_DIR/scripts/verify_platform_contract.py" \
   --repo "$WORKTREE" --ref HEAD \
   --contract "$ARTIFACTS/contract-scoped.json" \
+  --waivers "$ARTIFACTS/waivers.tsv" \
   -o "$ARTIFACTS/contract-verify.md"
 ```
+
+缺项只能两种结局：补上，或写进 `waivers.tsv`（`kind<TAB>key<TAB>理由<TAB>批准人`，缺列拒收）。
+口头「先不管」不算，GLM-5.4 那轮 `/epd/transfer` 等 MISSING 被口头放过，结果 vit-server 整条没迁。
 
 脚本遍历 `python/sglang/srt` 的 AST，提取当前分支的能力集与契约比对：路由（主 server 与
 dummy server 分开）、指标族（有 `name="sglang:..."` 定义**且**有真实写入点，只 `inc(0)`
@@ -967,6 +971,9 @@ CLI 安装包，按包内固定的版本与安装脚本装好 CLI（安装包地
 场景与步骤见 references/ipipe-pipelines.md；长稳用 `stress` 场景的默认值：12 h、数据集取最近 10 次执行里出现最多的、Prefill pod 内发压）。起服务前
 先做 import 冒烟与启动参数反查；部署命名、model_id 选取、测试判读，以及静态契约漏掉的 4 个运行期缺陷，
 见 references/deploy-and-test.md。
+起服务前还要过按角色的两道门：逐角色的启动参数 / 环境变量对齐线上 DS 同角色 pod，以及在交付镜像里
+不占 GPU 跑 `scripts/cpu_smoke.py`（每角色约 20 s），注册的指标族和 encoder 路由与同角色基线求差，
+退出码 0 才部署。做法、基线抓取命令和无 GPU 时的绕法见 references/role-gates.md。
 
 ### 10 提测发版报告
 

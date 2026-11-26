@@ -406,12 +406,16 @@ def verify(args: argparse.Namespace) -> int:
         args.dummy_server_func,
     )
     have = snapshot.caps
-    missing = [cap for cap in wanted if cap.ident not in have]
+    waivers = load_waivers(args.waivers)
+    absent = [cap for cap in wanted if cap.ident not in have]
+    missing = [cap for cap in absent if cap.ident not in waivers]
 
     def verdict(cap: Capability) -> Tuple[str, str]:
         hit = have.get(cap.ident)
         if hit:
             return "PASS", hit
+        if cap.ident in waivers:
+            return "WAIVED", waivers[cap.ident]
         if cap.kind == "metric" and cap.key in snapshot.defined:
             return "**无写入点**", f"族在 {snapshot.defined[cap.key]}，但没人写它"
         return "**MISSING**", cap.where
@@ -430,7 +434,7 @@ def verify(args: argparse.Namespace) -> int:
         lines.append(
             f"| {KIND_TITLES.get(cap.kind, cap.kind)} | `{cap.key}` | {state} | {evidence} |"
         )
-    lines += ["", f"合计 {len(wanted)} 项，缺 {len(missing)} 项。"]
+    lines += ["", f"合计 {len(wanted)} 项，缺 {len(missing)} 项，waiver {len(absent) - len(missing)} 项。"]
     if snapshot.unobserved:
         lines += [
             "",
@@ -452,8 +456,33 @@ def verify(args: argparse.Namespace) -> int:
             state, evidence = verdict(cap)
             print(f"  {cap.kind} {cap.key}：{state.strip('*')}，{evidence}", file=sys.stderr)
         return 1
-    print(f"平台契约核对通过：{len(wanted)}/{len(wanted)} 项在位", file=sys.stderr)
+    print(
+        f"平台契约核对通过：{len(wanted) - len(absent)}/{len(wanted)} 项在位，"
+        f"{len(absent) - len(missing)} 项有 waiver",
+        file=sys.stderr,
+    )
     return 0
+
+
+def load_waivers(path: Optional[str]) -> Dict[Tuple[str, str], str]:
+    """waiver TSV：`kind<TAB>key<TAB>理由<TAB>批准人`，必须正好四列，同一项不能写两次。
+
+    口头说「先不管」不算 waiver：没落进这个文件的缺项一律让退出码非零。
+    """
+    if not path:
+        return {}
+    waivers: Dict[Tuple[str, str], str] = {}
+    for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        fields = line.split("\t")
+        if len(fields) != 4 or not all(field.strip() for field in fields):
+            raise SystemExit(f"{path}:{number} waiver 要四列：kind、key、理由、批准人")
+        kind, key, reason, approver = (field.strip() for field in fields)
+        if (kind, key) in waivers:
+            raise SystemExit(f"{path}:{number} {kind} {key} 重复写了 waiver")
+        waivers[(kind, key)] = f"{reason}（{approver} 批准）"
+    return waivers
 
 
 def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
@@ -464,6 +493,7 @@ def parse_args(argv: Optional[Iterable[str]] = None) -> argparse.Namespace:
     parser.add_argument("--emit", action="store_true", help="生成契约而不是核对")
     parser.add_argument("--against", help="--emit 用：交付 ref 所基于的社区基线")
     parser.add_argument("--contract", help="核对用的契约 JSON")
+    parser.add_argument("--waivers", help="核对用：缺项豁免 TSV（kind、key、理由、批准人）")
     parser.add_argument("-o", "--output", help="产物路径，默认 stdout")
     parser.add_argument(
         "--env-prefix", action="append", default=[], help="厂内环境变量前缀，可重复"
